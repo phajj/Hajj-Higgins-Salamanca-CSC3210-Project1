@@ -5,8 +5,14 @@ import { PuzzlePiece } from "./PuzzlePiece.js";
  * @author Laura Salamanca
  */
 export class PuzzleGenerator {
-  constructor(radius) {
+  /**
+   * Creates a generator for an octagon puzzle of the given size and piece count
+   * @param {number} radius the radius of the octagon puzzle board
+   * @param {number} pieceCount how many pieces to cut the puzzle into
+   */
+  constructor(radius, pieceCount) {
     this.radius = radius;
+    this.pieceCount = pieceCount;
   }
 
   /**
@@ -26,18 +32,18 @@ export class PuzzleGenerator {
   }
 
   /**
-   * Generates 10 random points inside the octagon and returns them as a THREE.Points object
+   * Generates one random point per puzzle piece inside the octagon and returns them as a THREE.Points object
    * The points are used to generate the random puzzle pieces
-   * @returns
+   * @returns {THREE.Points} the generated points
    */
   generateRandomPoints() {
-    const vertices = new Float32Array(10 * 2);
-    const colors = new Float32Array(10 * 3);
+    const vertices = new Float32Array(this.pieceCount * 2);
+    const colors = new Float32Array(this.pieceCount * 3);
 
     this.points = [];
 
-    //Generate random 10 points and colors
-    for (let i = 0; i < 10; i++) {
+    //Generate one random point and color per puzzle piece
+    for (let i = 0; i < this.pieceCount; i++) {
       let x;
       let y;
 

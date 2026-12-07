@@ -3,6 +3,9 @@ import { createCamera } from "./camera.js";
 import { PuzzleArea } from "./objects/PuzzleArea.js";
 import { PuzzleGenerator } from "./objects/PuzzleGenerator.js";
 
+// Number of pieces the puzzle is cut into 
+const PUZZLE_PIECE_COUNT = 10;
+
 /**
  * Sets up the scene, camera, renderer, and lighting, then starts the render loop
  * @author Peter Hajj
@@ -82,7 +85,7 @@ function onMouseMove(event) {
 }
 
 //Generator for the puzzle pieces & points
-const generator = new PuzzleGenerator(puzzleArea.radius);
+const generator = new PuzzleGenerator(puzzleArea.radius, PUZZLE_PIECE_COUNT);
 
 // Generate the random points used to carve up the puzzle pieces (not rendered)
 generator.generateRandomPoints();
