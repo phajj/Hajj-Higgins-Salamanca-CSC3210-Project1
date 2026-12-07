@@ -19,6 +19,7 @@ This file records the prompts we gave to AI coding assistents and/or other LLMs 
 - "I want the puzzle pieces to spawn in random location but still keep the functionality of snapping into place"
   - Generated code was way overengineered so I asked to simplify the logic by replacing the code with a basic for loop that would iterate over each piece and generate random coordinates for it. If those coordinates overlapped with another piece or the puzzle area then the coordinates would be redrawn.
 - "Update the @README.md file to provide an overview of the project and how to play. Include instrucions for how to run it using npm"
+- "Help me place the puzzle pieces determanistically so they do not overlap with eachother or the play area."
 
 ## Laura
 

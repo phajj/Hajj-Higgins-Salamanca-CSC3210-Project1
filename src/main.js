@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createCamera } from "./camera.js";
+import { createCamera, getVisibleHalfSize } from "./camera.js";
 import { PuzzleArea } from "./objects/PuzzleArea.js";
 import { PuzzleGenerator } from "./objects/PuzzleGenerator.js";
 
@@ -92,20 +92,41 @@ generator.generateRandomPoints();
 
 const puzzleGroup = generator.generatePuzzleMesh();
 
-// Assisted by Claude
-// Scatter pieces to random spawn positions within the visible viewport,
-// avoiding overlap with the board or other pieces
-const distance = camera.position.z;
-const visibleHeight =
-  2 * distance * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-const visibleWidth = visibleHeight * camera.aspect;
+/*
+ * Assisted by Claude
+ * Scatter pieces to random spawn positions within the visible viewport,
+ * never overlapping the board or each other. If the window is too small to
+ * fit them all, pull the camera back a little and try again until they fit.
+ * The step cap keeps the camera within its far clipping plane and stops a
+ * window with almost no room from zooming out forever. Hitting it means
+ * some pieces could not be placed, so it logs a warning.
+ */
+const ZOOM_OUT_FACTOR = 1.05;
+const MAX_ZOOM_OUT_STEPS = 50;
+let areAllPiecesPlaced = false;
+let zoomOutStepsTaken = 0;
 
-generator.scatterPieces(
-  puzzleGroup,
-  visibleWidth / 2,
-  visibleHeight / 2,
-  puzzleArea.radius,
-);
+while (!areAllPiecesPlaced && zoomOutStepsTaken <= MAX_ZOOM_OUT_STEPS) {
+  const visibleHalfSize = getVisibleHalfSize(camera);
+
+  areAllPiecesPlaced = generator.scatterPieces(
+    puzzleGroup,
+    visibleHalfSize.halfWidth,
+    visibleHalfSize.halfHeight,
+    puzzleArea.outlineRadius,
+  );
+
+  if (!areAllPiecesPlaced) {
+    camera.position.z *= ZOOM_OUT_FACTOR;
+    zoomOutStepsTaken++;
+  }
+}
+
+if (!areAllPiecesPlaced) {
+  console.warn(
+    "The window is too small to place every puzzle piece without overlap.",
+  );
+}
 
 scene.add(puzzleGroup);
 
