@@ -29,7 +29,12 @@ export class PuzzleArea extends THREE.Group {
 
     // Outline of the play area, using a scaled up octogon
     const outlineScale = 1.15;
-    const outlineGeometry = new THREE.CircleGeometry(radius * outlineScale, 8);
+    const outlineRadius = radius * outlineScale;
+
+    // Outer edge of the whole board, which scattered pieces must stay clear of
+    this.outlineRadius = outlineRadius;
+
+    const outlineGeometry = new THREE.CircleGeometry(outlineRadius, 8);
     const outlineMaterial = new THREE.MeshBasicMaterial({ color: 0x4a5568 });
     const outline = new THREE.Mesh(outlineGeometry, outlineMaterial);
     // Outline is below the original in the z axis

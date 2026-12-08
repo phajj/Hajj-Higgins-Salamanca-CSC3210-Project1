@@ -5,8 +5,14 @@ import { PuzzlePiece } from "./PuzzlePiece.js";
  * @author Laura Salamanca
  */
 export class PuzzleGenerator {
-  constructor(radius) {
+  /**
+   * Creates a generator for an octagon puzzle of the given size and piece count
+   * @param {number} radius the radius of the octagon puzzle board
+   * @param {number} pieceCount how many pieces to cut the puzzle into
+   */
+  constructor(radius, pieceCount) {
     this.radius = radius;
+    this.pieceCount = pieceCount;
   }
 
   /**
@@ -26,18 +32,18 @@ export class PuzzleGenerator {
   }
 
   /**
-   * Generates 10 random points inside the octagon and returns them as a THREE.Points object
+   * Generates one random point per puzzle piece inside the octagon and returns them as a THREE.Points object
    * The points are used to generate the random puzzle pieces
-   * @returns
+   * @returns {THREE.Points} the generated points
    */
   generateRandomPoints() {
-    const vertices = new Float32Array(10 * 2);
-    const colors = new Float32Array(10 * 3);
+    const vertices = new Float32Array(this.pieceCount * 2);
+    const colors = new Float32Array(this.pieceCount * 3);
 
     this.points = [];
 
-    //Generate random 10 points and colors
-    for (let i = 0; i < 10; i++) {
+    //Generate one random point and color per puzzle piece
+    for (let i = 0; i < this.pieceCount; i++) {
       let x;
       let y;
 
@@ -234,56 +240,189 @@ export class PuzzleGenerator {
 
   /**
    * Assisted by Claude
-   * Assigns each piece in the group a random spawn position, redrawing the
-   * coordinates whenever they overlap the puzzle board or an already-placed
-   * piece.
+   * Moves every piece in the group to a random on-screen spawn position where
+   * it overlaps neither the puzzle board nor any other piece. Each piece is
+   * treated as its bounding circle, which fully contains the piece, so circles
+   * that don't overlap guarantee the pieces don't either.
    * @param {THREE.Group} group the group of PuzzlePiece objects to scatter
    * @param {number} halfWidth half the width of the visible viewport
    * @param {number} halfHeight half the height of the visible viewport
-   * @param {number} boardRadius radius of the puzzle board to avoid overlapping
+   * @param {number} boardRadius outer radius of the puzzle board, including its outline
+   * @returns {boolean} true if every piece was placed, false if the viewport is too small to fit them all
    */
   scatterPieces(group, halfWidth, halfHeight, boardRadius) {
-    // Cap how many times we'll redraw a piece's coordinates - some pieces
-    // are big enough (relative to a small window) that a perfectly
-    // non-overlapping spot may not exist, so we fall back to the last
-    // draw rather than looping forever.
-    const maxAttempts = 300;
+    // Bounding circles of the pieces placed so far, as { x, y, radius }
+    const placedCircles = [];
 
-    for (let i = 0; i < group.children.length; i++) {
-      const piece = group.children[i];
+    /*
+     * Place the largest pieces first, while the screen is still open, and
+     * fit the smaller ones into the gaps left over. This packs the pieces
+     * tighter, so a small window needs less zooming out.
+     */
+    const piecesLargestFirst = [...group.children];
+    piecesLargestFirst.sort(compareLargestFirst);
 
-      // Keep the piece fully on-screen regardless of how big it is
-      const marginWidth = Math.max(0, halfWidth - piece.boundingRadius);
-      const marginHeight = Math.max(0, halfHeight - piece.boundingRadius);
+    for (const piece of piecesLargestFirst) {
+      const spawnPoint = this.findFreeSpawnPoint(
+        piece.boundingRadius,
+        placedCircles,
+        halfWidth,
+        halfHeight,
+        boardRadius,
+      );
 
-      let x,
-        y,
-        overlaps,
-        attempts = 0;
+      if (spawnPoint === null) {
+        return false;
+      }
 
-      do {
-        x = THREE.MathUtils.randFloat(-marginWidth, marginWidth);
-        y = THREE.MathUtils.randFloat(-marginHeight, marginHeight);
+      placedCircles.push({
+        x: spawnPoint.x,
+        y: spawnPoint.y,
+        radius: piece.boundingRadius,
+      });
 
-        // Overlaps the puzzle board if the drawn coordinates fall inside it
-        overlaps = Math.hypot(x, y) < boardRadius;
-
-        for (let j = 0; j < i && !overlaps; j++) {
-          const other = group.children[j];
-          const dist = Math.hypot(
-            x - other.position.x - other.centroid.x,
-            y - other.position.y - other.centroid.y,
-          );
-          overlaps = dist < piece.boundingRadius + other.boundingRadius;
-        }
-
-        attempts++;
-      } while (overlaps && attempts < maxAttempts);
-
-      // Offset the piece so its centroid lands at (x, y). originalPosition
-      // was already captured as (0,0,0) at construction, so this only
-      // changes where the piece starts — snapping back to (0,0,0) still works.
-      piece.position.set(x - piece.centroid.x, y - piece.centroid.y, 0);
+      /*
+       * Offset the piece so its centroid lands on the spawn point.
+       * originalPosition was already captured as (0,0,0) at construction, so
+       * this only changes where the piece starts and snapping still works.
+       */
+      piece.position.set(
+        spawnPoint.x - piece.centroid.x,
+        spawnPoint.y - piece.centroid.y,
+        0,
+      );
     }
+
+    return true;
+  }
+
+  /**
+   * Assisted by Claude
+   * Finds a random point where a circle of the given radius fits fully on
+   * screen without touching the board or any placed circle. Tries purely
+   * random points first, then falls back to checking every point of a fine
+   * grid in random order, so a free spot is found whenever the grid has one.
+   * @param {number} radius radius of the circle being placed
+   * @param {{ x: number, y: number, radius: number }[]} placedCircles circles already placed
+   * @param {number} halfWidth half the width of the visible viewport
+   * @param {number} halfHeight half the height of the visible viewport
+   * @param {number} boardRadius outer radius of the puzzle board, including its outline
+   * @returns {THREE.Vector2 | null} the free point, or null if there is no room left
+   */
+  findFreeSpawnPoint(
+    radius,
+    placedCircles,
+    halfWidth,
+    halfHeight,
+    boardRadius,
+  ) {
+    // Keep the whole circle on screen, not just its center
+    const maxX = halfWidth - radius;
+    const maxY = halfHeight - radius;
+
+    if (maxX < 0 || maxY < 0) {
+      return null;
+    }
+
+    // Purely random draws usually succeed quickly while the screen is still empty
+    const maxRandomAttempts = 300;
+
+    for (let attempt = 0; attempt < maxRandomAttempts; attempt++) {
+      const x = THREE.MathUtils.randFloat(-maxX, maxX);
+      const y = THREE.MathUtils.randFloat(-maxY, maxY);
+
+      if (this.isSpotFree(x, y, radius, placedCircles, boardRadius)) {
+        return new THREE.Vector2(x, y);
+      }
+    }
+
+    /*
+     * Random draws keep missing, so search every grid point in a random
+     * order. Half the circle's radius is usually fine enough to find a gap
+     * the circle fits in; a missed gap only costs one more zoom-out step,
+     * never an overlap. The floor, 1/200th of the half-width, keeps the
+     * step above zero so the grid loops always end.
+     */
+    const minimumGridStep = halfWidth / 200;
+    const gridStep = Math.max(radius / 2, minimumGridStep);
+    const gridPoints = [];
+
+    for (let x = -maxX; x <= maxX; x += gridStep) {
+      for (let y = -maxY; y <= maxY; y += gridStep) {
+        gridPoints.push(new THREE.Vector2(x, y));
+      }
+    }
+
+    shuffleInPlace(gridPoints);
+
+    for (const gridPoint of gridPoints) {
+      const isGridPointFree = this.isSpotFree(
+        gridPoint.x,
+        gridPoint.y,
+        radius,
+        placedCircles,
+        boardRadius,
+      );
+
+      if (isGridPointFree) {
+        return gridPoint;
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Checks whether a circle at the given point stays clear of the board and
+   * of every placed circle
+   * @param {number} x the x coordinate of the circle's center
+   * @param {number} y the y coordinate of the circle's center
+   * @param {number} radius radius of the circle being checked
+   * @param {{ x: number, y: number, radius: number }[]} placedCircles circles already placed
+   * @param {number} boardRadius outer radius of the puzzle board, including its outline
+   * @returns {boolean} true if the circle overlaps nothing
+   */
+  isSpotFree(x, y, radius, placedCircles, boardRadius) {
+    const distanceToBoardCenter = Math.hypot(x, y);
+
+    if (distanceToBoardCenter < boardRadius + radius) {
+      return false;
+    }
+
+    for (const placedCircle of placedCircles) {
+      const distanceBetweenCenters = Math.hypot(
+        x - placedCircle.x,
+        y - placedCircle.y,
+      );
+
+      if (distanceBetweenCenters < radius + placedCircle.radius) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+}
+
+/**
+ * Orders puzzle pieces from the largest bounding circle to the smallest
+ * @param {PuzzlePiece} firstPiece one of the two pieces being compared
+ * @param {PuzzlePiece} secondPiece the other piece being compared
+ * @returns {number} a negative number if firstPiece is larger and should come first
+ */
+function compareLargestFirst(firstPiece, secondPiece) {
+  return secondPiece.boundingRadius - firstPiece.boundingRadius;
+}
+
+/**
+ * Shuffles an array into a random order using the Fisher-Yates algorithm
+ * @param {unknown[]} items the array to shuffle, modified in place
+ */
+function shuffleInPlace(items) {
+  for (let index = items.length - 1; index > 0; index--) {
+    const swapIndex = Math.floor(Math.random() * (index + 1));
+    const item = items[index];
+    items[index] = items[swapIndex];
+    items[swapIndex] = item;
   }
 }
